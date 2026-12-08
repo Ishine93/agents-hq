@@ -7,8 +7,15 @@ import { query } from '@anthropic-ai/claude-agent-sdk';
 import { RACINE } from './config.js';
 import { trouverCompte, envPour, fournisseur as fournisseurDuCompte, adaptateur as adaptateurDuCompte } from './comptes.js';
 import { lireAppServer, modelesDe } from './ia/codex-app-server.js';
+import { moteurDuCompte, versionInstallee } from './moteurs.js';
 
 const CACHE = path.join(RACINE, 'runtime', 'decouverte');
+
+// Version du moteur qui a fait la découverte (1.0.13) : quand elle change, la liste des modèles est relue.
+const moteurDe = (compte) => {
+  const id = moteurDuCompte(compte);
+  return id ? versionInstallee(id) : null;
+};
 
 // Nom du serveur tel qu'il apparaît dans les noms d'outils : mcp__<nom normalisé>__<outil>
 export const prefixeOutils = (nom) => `mcp__${nom.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
@@ -29,6 +36,7 @@ async function decouvrirCodex(compte, cwd) {
     modeles: modelesDe(r['model/list']) || adaptateurDuCompte(compte).modeles(compte),
     mcp: [],
     erreur: r.erreur || null,
+    moteur: moteurDe(compte),
   };
   fs.mkdirSync(CACHE, { recursive: true });
   fs.writeFileSync(path.join(CACHE, `${compte.id}.json`), JSON.stringify(resultat, null, 2));
@@ -37,7 +45,7 @@ async function decouvrirCodex(compte, cwd) {
 
 // Agent ACP : initialize + session/new sans message (modèles, efforts, modes, reprise), par l'adaptateur.
 async function decouvrirAcp(compte, cwd) {
-  const resultat = await adaptateurDuCompte(compte).decouvrir(compte, { cwd });
+  const resultat = { ...(await adaptateurDuCompte(compte).decouvrir(compte, { cwd })), moteur: moteurDe(compte) };
   fs.mkdirSync(CACHE, { recursive: true });
   fs.writeFileSync(path.join(CACHE, `${compte.id}.json`), JSON.stringify(resultat, null, 2));
   return resultat;
@@ -91,6 +99,7 @@ export async function decouvrir(compteId, { cwd = path.join(RACINE, 'runtime'), 
       organisation: compteInfo?.organization || null,
       modeles: modeles.map((m) => ({ id: m.value, nom: m.displayName, description: m.description, modeleResolu: m.resolvedModel || null, efforts: m.supportedEffortLevels || [] })),
       mcp: mcp.map((s) => ({ nom: s.name, statut: s.status, source: s.source || s.scope || null, prefixe: prefixeOutils(s.name), outils: (s.tools || []).map((t) => t.name) })),
+      moteur: moteurDe(compte),
     };
     fs.mkdirSync(CACHE, { recursive: true });
     fs.writeFileSync(path.join(CACHE, `${compte.id}.json`), JSON.stringify(resultat, null, 2));

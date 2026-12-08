@@ -43,6 +43,9 @@ import { installerJournalRecent, lignesRecentes, construireRapport, personnelCon
 import { rechercher } from './recherche-historique.js';
 import { alerter } from './telephone.js';
 import { nettoyerReglages } from './ia/claude.js';
+import { surVerdictMoteur } from './session.js';
+import { CODE_MOTEURS, moteursPublics, verifierMoteurs, demanderRetourLivree, demanderApplication, moteurDuCompte, versionInstallee, moteursAuto } from './moteurs.js';
+import { demandeCorrection } from './rapport.js';
 
 // Le SDK prévient, à chaque session, que canUseTool ne voit pas les outils autorisés d'office (lecture, outils du
 // QG) : c'est voulu, et la répétition noyait la fenêtre du serveur. Les autres avertissements s'affichent comme avant.
@@ -112,6 +115,20 @@ if (etat.ordonnanceur?.pauses) etat.ordonnanceur = { ...etat.ordonnanceur, pause
 // Consommation en temps réel : le site reçoit les compteurs à chaque appel au modèle (au plus 1 fois/s).
 surConso(() => emettre('conso', { conso: consoPublique() }));
 ordo.initialiser(moteur, dernierId);
+// Moteur à l'essai (1.0.13) : validé après ses premiers démarrages, ou refusé (retour à la version d'avant).
+surVerdictMoteur((id, verdict) => {
+  const publics = moteursPublics();
+  const m = publics.moteurs.find((x) => x.id === id);
+  emettre('moteurs', publics);
+  if (verdict === 'valide') {
+    alerte('info', tr('{nom} {version} a passé sa période d’essai : il reste.', { nom: m?.nom || id, version: m?.version || '' }));
+    return;
+  }
+  const r = m?.retour || {};
+  alerte('erreur', tr('{nom} {version} n’arrive pas à démarrer les sessions : le QG revient à la {retour} dès qu’aucune tâche ne tourne, puis reprend tes dossiers. Réglages › À propos : « Demander la correction » prévient l’auteur du QG.', { nom: m?.nom || id, version: r.depuis || '', retour: r.version || '' }));
+  alerter('relance', tr('Moteur d’IA remis à la version d’avant'), tr('{nom} {version} ne marchait pas ici.', { nom: m?.nom || id, version: r.depuis || '' }));
+  planifierRelanceMoteurs();
+});
 
 // ---------------------------------------------------------------- HTTP
 // QG_WEB_DIR : servir une autre version du site (ex. web-next pendant sa mise au point).
@@ -235,6 +252,7 @@ async function api(req, res, chemin) {
   if (req.method === 'GET' && chemin === '/api/mcp') return json(res, 200, mcpPublic());
   if (req.method === 'GET' && chemin === '/api/dictee') return json(res, 200, etatDictee);
   if (req.method === 'GET' && chemin === '/api/services') return json(res, 200, servicesPublics());
+  if (req.method === 'GET' && chemin === '/api/moteurs') return json(res, 200, moteursPublics());
   if (req.method === 'GET' && chemin === '/api/maj') {
     try {
       return json(res, 200, await verifierMaj({ forcer: new URL(req.url, 'http://127.0.0.1').searchParams.has('forcer') }));
@@ -505,6 +523,28 @@ async function api(req, res, chemin) {
       return json(res, 409, { erreur: e.message });
     }
   }
+  // Moteurs d'IA (1.0.13, Réglages › À propos) : vérifier npm, appliquer maintenant (relance), revenir à la version
+  // livrée avec le QG, préparer une demande de correction sur GitHub (c'est la page qui l'ouvre).
+  if (chemin === '/api/moteurs/verifier') {
+    await verifierMoteurs();
+    const publics = moteursPublics();
+    emettre('moteurs', publics);
+    return json(res, 200, publics);
+  }
+  if (chemin === '/api/moteurs/appliquer' || chemin === '/api/moteurs/revenir') {
+    if (DEMO) return json(res, 409, { erreur: tr('Pas de moteur à changer en mode démo : les agents sont simulés.') });
+    if (installationDev()) return json(res, 409, { erreur: tr('Installation de développement : les moteurs ne changent pas tout seuls ici.') });
+    if (chemin === '/api/moteurs/revenir' && !demanderRetourLivree(String(corps.moteur || ''))) return json(res, 409, { erreur: tr('Pas de version livrée connue pour ce moteur.') });
+    if (chemin === '/api/moteurs/appliquer') demanderApplication(); // même si la mise à jour automatique est coupée
+    planifierRelanceMoteurs();
+    emettre('moteurs', moteursPublics());
+    return json(res, 200, { ok: true, attente: sessionsEnCours() });
+  }
+  if (chemin === '/api/moteurs/signaler') {
+    const m = moteursPublics().moteurs.find((x) => x.id === corps.moteur);
+    if (!m) return json(res, 404, { erreur: tr('moteur inconnu') });
+    return json(res, 200, await demandeCorrection(m, String(corps.version || ''), { qg: notesPubliques().actuelle }));
+  }
   // Démo (Réglages › À propos) : une autre instance, simulée, dans sa propre fenêtre et sur son propre port.
   if (chemin === '/api/demo/lancer') {
     if (DEMO) return json(res, 409, { erreur: tr('Tu es déjà dans la démo.') });
@@ -621,16 +661,9 @@ serveur.listen(PORT, HOTE, () => {
         .finally(() => decouverteEnCours.delete(id));
     });
   }
-  // Première découverte (sans tokens) des modèles et MCP de chaque compte connecté.
-  if (!DEMO && !REPLAY) {
-    for (const c of comptes) {
-      if (compteConnecte(c) && !decouverteEnCache(c.id)) {
-        decouvrir(c.id)
-          .then(() => emettre('mcp', { mcp: mcpPublic(), modeles: modelesPublics() }))
-          .catch((e) => console.error('découverte', c.id, e.message));
-      }
-    }
-  }
+  // Découverte (sans tokens) des modèles et MCP de chaque compte connecté : la première, et celles faites avec une
+  // autre version du moteur ou il y a plus d'un jour (1.0.13 : un nouveau modèle apparaît sans rien faire).
+  if (!DEMO && !REPLAY) rafraichirDecouvertes();
 });
 
 // ---------------------------------------------------------------- démo : le grand scénario
@@ -675,6 +708,7 @@ function portRepond(port) {
 // propose avec un bouton « Installer ».
 const INTERVALLE_MAJ_MS = Number(process.env.QG_INTERVALLE_MAJ_MS) || 3 * 3600 * 1000;
 async function surveillerMaj() {
+  await surveillerMoteurs(); // (npm, pas GitHub : à part)
   let m;
   try {
     m = await verifierMaj({ forcer: true });
@@ -689,6 +723,70 @@ async function surveillerMaj() {
     return;
   }
   emettre('maj', { version: m.derniere, actuelle: m.actuelle });
+}
+
+// ---------------------------------------------------------------- moteurs d'IA (1.0.13)
+// Une session tourne-t-elle ? (tâche, vérification ou DG) : un moteur ne se remplace pas pendant qu'il travaille.
+const ETATS_SESSION = new Set(['briefing', 'running', 'permission', 'verifying', 'rework']);
+const sessionsEnCours = () => [...etat.taches.values()].some((t) => ETATS_SESSION.has(t.etat)) || ordo.etatInterne.dgOccupe.size > 0;
+const ATTENTE_MAX_MOTEURS_MS = Number(process.env.QG_ATTENTE_MOTEURS_MS) || 20 * 60 * 1000;
+
+// Changer de moteur (nouvelle version, retour à celle d'avant) : le gardien le fait pendant une relance (code 43).
+// On attend qu'aucune session ne tourne (20 min au plus : un moteur en panne ne finit pas ses sessions).
+let relanceMoteurs = null;
+function planifierRelanceMoteurs() {
+  if (relanceMoteurs || DEMO || REPLAY || installationDev()) return;
+  const depuis = Date.now();
+  const essayer = () => {
+    if (sessionsEnCours() && Date.now() - depuis < ATTENTE_MAX_MOTEURS_MS) return;
+    clearInterval(relanceMoteurs);
+    console.log(tr('Moteurs d’IA : relance du QG pour changer de version (les dossiers en cours reprennent).'));
+    arreter(CODE_MOTEURS);
+  };
+  relanceMoteurs = setInterval(essayer, 15000);
+  setTimeout(essayer, 500); // la réponse de l'API part d'abord
+}
+
+// Toutes les 3 h (avec la mise à jour du QG) : une nouvelle version d'un moteur ? Réglage coché, rien en cours et
+// site fermé : relance pour l'essayer. Sinon le site la montre (Réglages › À propos) ; elle s'essaiera au lancement.
+async function surveillerMoteurs() {
+  if (DEMO || REPLAY || installationDev()) return;
+  let attente = [];
+  try {
+    attente = await verifierMoteurs();
+  } catch {
+    return;
+  }
+  // découvertes de plus d'un jour : relues sans tokens (nouveaux modèles côté compte)
+  rafraichirDecouvertes();
+  if (!attente.length) return;
+  emettre('moteurs', moteursPublics());
+  const occupe = [...etat.dossiers.values()].some((d) => d.etat === 'en_cours');
+  if (moteursAuto() && !occupe && nbClients() === 0) planifierRelanceMoteurs();
+}
+
+// Découverte périmée : jamais faite, faite avec une autre version du moteur (ses modèles ont pu changer) ou il y a
+// plus d'un jour. Elle ne coûte aucun token.
+const UN_JOUR_MS = 24 * 3600 * 1000;
+function decouvertePerimee(c, maintenant = Date.now()) {
+  const d = decouverteEnCache(c.id);
+  if (!d) return true;
+  const moteur = moteurDuCompte(c);
+  const version = moteur ? versionInstallee(moteur) : null;
+  return (version && d.moteur !== version) || maintenant - (d.date || 0) > UN_JOUR_MS;
+}
+function rafraichirDecouvertes() {
+  for (const c of chargerComptes().comptes || []) {
+    if (!compteConnecte(c) || !decouvertePerimee(c) || decouverteEnCours.has(c.id)) continue;
+    decouverteEnCours.add(c.id);
+    decouvrir(c.id)
+      .then(() => {
+        emettre('mcp', { mcp: mcpPublic(), modeles: modelesPublics() });
+        emettre('comptes', comptesPublics());
+      })
+      .catch((e) => console.error('découverte', c.id, e.message))
+      .finally(() => decouverteEnCours.delete(c.id));
+  }
 }
 
 let arretEnCours = false;

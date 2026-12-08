@@ -809,5 +809,14 @@
   "mode prudent : Codex ne sait pas demander ton accord avant chaque action": "Careful mode: Codex cannot ask for your approval before each action",
   "lecture stricte demandée dans les réglages : Codex lancerait des commandes en lecture seule": "strict read-only requested in the settings: Codex would run commands in read-only mode",
   "un agent ACP ne peut pas être tenu action par action (profil ops)": "an ACP agent cannot be checked action by action (ops profile)",
-  "mode prudent : un agent ACP peut agir sans demander": "Careful mode: an ACP agent can act without asking"
+  "mode prudent : un agent ACP peut agir sans demander": "Careful mode: an ACP agent can act without asking",
+  "{nom} {version} a passé sa période d’essai : il reste.": "{nom} {version} passed its trial period: it stays.",
+  "{nom} {version} n’arrive pas à démarrer les sessions : le QG revient à la {retour} dès qu’aucune tâche ne tourne, puis reprend tes dossiers. Réglages › À propos : « Demander la correction » prévient l’auteur du QG.": "{nom} {version} can’t start sessions: the HQ goes back to {retour} as soon as no task is running, then resumes your requests. Settings › About: “Ask for a fix” lets the HQ’s author know.",
+  "Moteur d’IA remis à la version d’avant": "AI engine put back to the previous version",
+  "{nom} {version} ne marchait pas ici.": "{nom} {version} did not work here.",
+  "Pas de moteur à changer en mode démo : les agents sont simulés.": "No engine to switch in demo mode: the agents are simulated.",
+  "Installation de développement : les moteurs ne changent pas tout seuls ici.": "Development install: engines don’t change on their own here.",
+  "Pas de version livrée connue pour ce moteur.": "No known bundled version for this engine.",
+  "moteur inconnu": "unknown engine",
+  "Moteurs d’IA : relance du QG pour changer de version (les dossiers en cours reprennent).": "AI engines: restarting the HQ to switch versions (running requests will resume)."
 }

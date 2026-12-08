@@ -185,7 +185,7 @@ export function modelesPublics() {
       // un agent ACP peut n'avoir aucun réglage d'effort : ses modèles restent proposés
       const liste = (d?.modeles || []).filter((m) => m.id !== 'default' && (m.efforts?.length || fournisseurDuCompte(c) === 'acp')).map((m) => ({ id: m.id, nom: m.nom, efforts: m.efforts }));
       // repli par fournisseur : Opus pour Claude (le modèle conseillé du DG), la liste des équivalences pour les autres
-      const repli = fournisseurDuCompte(c) === 'claude' ? [{ id: 'opus', nom: 'Opus 5.5', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }] : adaptateurDuCompte(c).modeles(c).map(({ id, nom, efforts }) => ({ id, nom, efforts }));
+      const repli = fournisseurDuCompte(c) === 'claude' ? [{ id: 'opus', nom: 'Opus', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }] : adaptateurDuCompte(c).modeles(c).map(({ id, nom, efforts }) => ({ id, nom, efforts }));
       return [c.id, liste.length ? liste : repli];
     }),
   );

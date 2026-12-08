@@ -158,7 +158,8 @@ export function listeModeles(compteId) {
   const propres = autre ? adaptateurDe(autre).modeles?.(autre) || [] : [];
   if (autre) return propres.map((m) => `${m.id} = ${m.nom}${m.niveau ? ` (niveau ${m.niveau})` : ''}`).join(' ; ');
   const d = decouverteEnCache(compteId);
-  if (!d) return modeFable() === 'jamais' ? 'haiku (Haiku 5.5), sonnet (Sonnet 5.5), opus (Opus 5.5).' : 'haiku (Haiku 5.5), sonnet (Sonnet 5.5), opus (Opus 5.5), fable (Fable 5.1).';
+  // pas encore de découverte : les alias seuls (chacun suit la dernière version de sa famille, sans numéro écrit ici)
+  if (!d) return modeFable() === 'jamais' ? 'haiku, sonnet, opus (dernière version de chaque famille).' : 'haiku, sonnet, opus, fable (dernière version de chaque famille).';
   return d.modeles
     .filter((m) => m.id !== 'default' && m.efforts.length && pourTaches([m.id]).length)
     .map((m) => `${m.id} = ${m.nom}${m.modeleResolu && m.modeleResolu !== m.id ? ` (${m.modeleResolu})` : ''}`)

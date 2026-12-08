@@ -6,10 +6,14 @@
 // - plantage dans la première minute (port déjà pris, réglage cassé…) : relancer ne servirait à rien ;
 // - plus de 5 plantages en une heure : il y a un vrai problème, on s'arrête et on le dit.
 // Les dernières lignes d'erreur du plantage sont gardées dans runtime/dernier-plantage.txt (« Signaler un problème »).
+// Moteurs d'IA (1.0.13) : avant le premier lancement, et quand le serveur s'arrête avec le code 43, le gardien met
+// les moteurs à jour (ou revient à la version d'avant) puis relance le serveur : aucun moteur ne tourne pendant ce
+// temps, Windows ne bloque aucun fichier (voir serveur/moteurs.js).
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { preparerMoteurs, CODE_MOTEURS } from './moteurs.js';
 
 const RACINE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // QG_GARDIEN_CIBLE, QG_GARDIEN_DELAIS : pour les tests (faux serveur, délais courts)
@@ -20,12 +24,24 @@ const ARRETS_VOULUS = new Set([0, 41, 42]);
 const FICHIER_PLANTAGE = process.env.QG_GARDIEN_PLANTAGE || path.join(RACINE, 'runtime', 'dernier-plantage.txt');
 
 const args = process.argv.slice(2);
+// démo et replay : aucun vrai moteur ; QG_GARDIEN_SANS_MOTEURS : tests
+const SANS_MOTEURS = args.includes('--demo') || args.includes('--replay') || !!process.env.QG_GARDIEN_SANS_MOTEURS;
 const plantages = [];
 let enfant = null;
 let arretDemande = false;
 
-function lancer(relance) {
-  const extra = relance ? ['--sans-maj', '--no-open'].filter((a) => !args.includes(a)) : [];
+async function moteurs() {
+  if (SANS_MOTEURS) return;
+  try {
+    await preparerMoteurs({ journal: (l) => console.log(l) });
+  } catch (e) {
+    console.error(`Moteurs d'IA : ${e.message} (le QG démarre avec ceux qu'il a).`);
+  }
+}
+
+// relance : nombre de plantages récents (0 au premier lancement) ; apresMoteurs : relance après le code 43
+function lancer(relance, { apresMoteurs = false } = {}) {
+  const extra = relance || apresMoteurs ? ['--sans-maj', '--no-open'].filter((a) => !args.includes(a)) : [];
   const env = relance ? { ...process.env, QG_RELANCE_APRES_PLANTAGE: String(relance) } : process.env;
   const debut = Date.now();
   const erreurs = [];
@@ -39,6 +55,11 @@ function lancer(relance) {
   enfant.on('exit', (code, signal) => {
     enfant = null;
     const c = code ?? (signal ? 1 : 0);
+    if (!arretDemande && c === CODE_MOTEURS) {
+      console.log("\nMoteurs d'IA : mise à jour ou retour à la version d'avant, puis le QG repart.");
+      moteurs().then(() => (arretDemande ? process.exit(0) : lancer(0, { apresMoteurs: true })));
+      return;
+    }
     if (arretDemande || ARRETS_VOULUS.has(c)) return process.exit(c);
     const duree = Date.now() - debut;
     noterPlantage(c, erreurs);
@@ -80,4 +101,5 @@ for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   });
 }
 
-lancer(0);
+await moteurs();
+if (!arretDemande) lancer(0);

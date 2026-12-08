@@ -174,3 +174,47 @@ export function construireRapport(saisie, infos, connu) {
   }
   return { titre: `[${TITRES[type]}] ${titre}`, corps, url: url(corps), coupe };
 }
+
+// ---------------------------------------------------------------- moteur refusé (1.0.13)
+// Un moteur d'IA (Claude Code, Codex, agent ACP) dont une nouvelle version casse le QG : le QG est revenu à la
+// version d'avant, et propose de prévenir l'auteur. Même principe que « Signaler un problème » : la page ouvre
+// GitHub, l'utilisateur relit et publie lui-même. Si une demande ouverte existe déjà pour ce moteur et cette
+// version (recherche publique, sans compte), c'est elle qu'on ouvre, pour ne pas la créer en double.
+export const titreCorrection = (m, version) => `[Moteur] ${m.nom} ${version} ne marche pas avec le QG`;
+
+export async function demandeCorrection(m, version, { qg = '?', chercher = chercherDemande } = {}) {
+  const v = version || m.refusees?.[0]?.version || m.version;
+  const refus = (m.refusees || []).find((r) => r.version === v);
+  const titre = titreCorrection(m, v);
+  const existante = await chercher(titre).catch(() => null);
+  if (existante) return { titre, url: existante, existante: true };
+  const corps = [
+    `Le QG a essayé **${m.nom} ${v}** et il ne marchait pas : il est revenu tout seul à la version d'avant.`,
+    '',
+    '### Informations techniques',
+    `- Version du QG : ${qg}`,
+    `- Moteur : ${m.nom} (\`${m.id}\`)`,
+    `- Version refusée : ${v}`,
+    `- Version utilisée maintenant : ${m.version}${m.detail ? ` (${m.detail})` : ''}`,
+    `- Version livrée avec le QG : ${m.livree || '?'}`,
+    `- Étape : ${{ installation: "l'installation", essai: "l'essai sans tokens", sessions: 'les premières sessions', utilisateur: "retirée par l'utilisateur" }[refus?.raison] || '?'}`,
+    `- Système : ${os.type()} ${os.release()} (${process.arch}), Node ${process.version}`,
+    '',
+    // (erreur déjà nettoyée et limitée à 600 caractères par moteurs.js : l'adresse reste sous la limite de GitHub)
+    refus?.erreur ? ['<details><summary>Erreur</summary>', '', '```', tronquer(refus.erreur, 1200), '```', '</details>', ''].join('\n') : '',
+    '_Envoyé avec « Demander la correction » du QG des agents._',
+  ].join('\n');
+  return { titre, corps, url: `https://github.com/${DEPOT_RAPPORTS}/issues/new?${new URLSearchParams({ title: titre, body: corps, labels: 'bug' })}`, existante: false };
+}
+
+// Demande ouverte au même titre sur le dépôt (API publique de recherche, sans compte) : son adresse, ou null.
+async function chercherDemande(titre) {
+  const q = `repo:${DEPOT_RAPPORTS} is:issue is:open in:title "${titre.replace(/"/g, '')}"`;
+  const r = await fetch(`https://api.github.com/search/issues?${new URLSearchParams({ q, per_page: '5' })}`, {
+    headers: { 'User-Agent': 'QG-des-agents', Accept: 'application/vnd.github+json' },
+    signal: AbortSignal.timeout(6000),
+  });
+  if (!r.ok) return null;
+  const j = await r.json();
+  return (j.items || []).find((x) => x.title === titre)?.html_url || null;
+}

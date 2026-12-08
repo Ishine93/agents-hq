@@ -5,8 +5,13 @@ import { trouverCompte } from './comptes.js';
 import { adaptateurDe } from './ia/fournisseurs.js';
 import { tronquer } from './ia/commun.js';
 import { t } from './i18n.js';
+import { moteurDuCompte, noterSession } from './moteurs.js';
 
 export { cibleOutil, modificationDe } from './ia/commun.js';
+
+// Moteur à l'essai (1.0.13) : chaque session dit s'il a démarré ou non. surVerdict(moteur, 'valide'|'retour').
+let surVerdict = null;
+export const surVerdictMoteur = (f) => (surVerdict = f);
 
 // Erreurs qui doivent tout arrêter plutôt que réessayer.
 export const ERREURS_FATALES = new Set(['authentication_failed', 'billing_error', 'profil_refuse', 'role_non_pris_en_charge', 'binaire_absent', 'bac_a_sable']);
@@ -21,7 +26,15 @@ export const ERREURS_FATALES = new Set(['authentication_failed', 'billing_error'
  */
 export async function executerSession(args) {
   const compteObj = trouverCompte(args.compte);
-  return adaptateurDe(compteObj).lancer({ ...args, compteObj });
+  const sortie = await adaptateurDe(compteObj).lancer({ ...args, compteObj });
+  try {
+    const moteur = moteurDuCompte(compteObj);
+    const verdict = noterSession(moteur, sortie, { interrompue: !!args.options?.abortController?.signal?.aborted });
+    if (verdict) surVerdict?.(moteur, verdict);
+  } catch (e) {
+    console.error('moteurs', e.message); // le suivi du moteur ne doit jamais gêner la tâche
+  }
+  return sortie;
 }
 
 // Raison lisible d'un échec de session (montrée dans le site : traduite).

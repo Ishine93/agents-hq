@@ -26,6 +26,7 @@ import { chargerPriorites, modifierPriorites, prereglages, apercu, pausesComptes
 import { modeleDg, effortDg } from './dg.js';
 import { convertirEffort } from './ia/fournisseurs.js';
 import { prerequis, reverifier, agir } from './prerequis.js';
+import { rapportFableOpus } from './estimation.js';
 
 const publierComptes = () => emettre('comptes', comptesPublics());
 
@@ -311,7 +312,8 @@ export async function routesReglages(req, res, chemin, ctx) {
 
   // --- lectures
   if (GET && chemin === '/api/reglages') {
-    return json(res, 200, { reglages: reglagesPublics(), ...comptesPublics(), etages: etagesPublics(), personnalisation: personnalisation(), typesProjet: Object.fromEntries(Object.entries(TYPES_PROJET).map(([k, v]) => [k, t(v)])) }), true;
+    // fableFoisOpus : combien de fois plus vite Fable remplit la fenêtre de 5 h qu'Opus (calculé, 1.0.13)
+    return json(res, 200, { reglages: { ...reglagesPublics(), fableFoisOpus: Math.round(rapportFableOpus()) }, ...comptesPublics(), etages: etagesPublics(), personnalisation: personnalisation(), typesProjet: Object.fromEntries(Object.entries(TYPES_PROJET).map(([k, v]) => [k, t(v)])) }), true;
   }
   if (GET && chemin === '/api/priorites') return json(res, 200, prioritesPubliques()), true;
   // prérequis d'un compte IA avant son ajout (1.0.8)
@@ -369,7 +371,7 @@ export async function routesReglages(req, res, chemin, ctx) {
       if (typeof corps.utilisateur === 'string') patch.utilisateur = corps.utilisateur.trim().slice(0, 40);
       if (['auto', 'prudent'].includes(corps.modeTravail)) patch.modeTravail = corps.modeTravail;
       for (const k of ['plafondGlobal', 'plafondEtage']) if (Number.isInteger(corps[k]) && corps[k] >= 0 && corps[k] <= 64) patch[k] = corps[k];
-      for (const k of ['recolteAuto', 'rojoPortsAuto', 'gitAuto', 'miseAJourAuto', 'validationUtilisateur', 'ouvrirEnApp', 'entreeEnvoie', 'ecritureHorsProjet', 'traduireReflexion', 'filtreTests']) if (typeof corps[k] === 'boolean') patch[k] = corps[k];
+      for (const k of ['recolteAuto', 'rojoPortsAuto', 'gitAuto', 'miseAJourAuto', 'moteursAuto', 'validationUtilisateur', 'ouvrirEnApp', 'entreeEnvoie', 'ecritureHorsProjet', 'traduireReflexion', 'filtreTests']) if (typeof corps[k] === 'boolean') patch[k] = corps[k];
       // réglage Coût : ce qui manque garde sa valeur (les valeurs de Personnalisé restent quand un niveau est choisi)
       if (corps.travail && typeof corps.travail === 'object') patch.travail = travailReglages({ travail: { ...travailReglages(), ...corps.travail } });
       if (corps.gardeFable && typeof corps.gardeFable === 'object') {

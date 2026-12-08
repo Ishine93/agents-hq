@@ -152,6 +152,19 @@ if (problemes.length) {
 }
 console.log('Contrôle : aucun secret ni motif personnel trouvé.');
 
+// ---------------------------------------------------------------- moteur livré (1.0.13)
+// Le zip part avec le SDK Agent du package-lock. Les QG installés suivent npm tout seuls (serveur/moteurs.js), mais
+// une installation neuve commencerait par une mise à jour du moteur : on prévient (sans bloquer) s'il est en retard.
+{
+  const lock = JSON.parse(fs.readFileSync(path.join(QG, 'package-lock.json'), 'utf8'));
+  const livre = lock.packages?.['node_modules/@anthropic-ai/claude-agent-sdk']?.version;
+  const r = await fetch('https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk/latest', { signal: AbortSignal.timeout(8000) }).catch(() => null);
+  const derniere = r?.ok ? (await r.json().catch(() => ({}))).version : null;
+  if (!derniere) console.log(`Moteur livré : SDK Agent ${livre} (npm injoignable, pas de comparaison).`);
+  else if (derniere !== livre) console.log(`\nATTENTION : SDK Agent livré ${livre}, npm propose ${derniere}. Pour livrer le moteur à jour :\n  runtime\\node\\npm.cmd install @anthropic-ai/claude-agent-sdk@${derniere} --save-exact\n  puis les tests, puis relance cet outil.\n`);
+  else console.log(`Moteur livré : SDK Agent ${livre} (le dernier publié).`);
+}
+
 // ---------------------------------------------------------------- zip
 if (args.includes('--sans-zip')) process.exit(0);
 const nom = `QG-des-agents-${VERSION}`;

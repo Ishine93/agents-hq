@@ -142,6 +142,7 @@ Réglages › **Comptes IA** accepte trois sortes de comptes :
 
 ## Mettre à jour, désinstaller
 - **Mettre à jour** : ferme le QG, puis double-clic sur `mettre-a-jour.bat` (télécharge la dernière version, vérifie son empreinte, garde tes réglages).
+- **Moteurs d'IA (1.0.13)** : Claude Code, et Codex ou les autres agents installés par le QG, se mettent à jour tout seuls. Au lancement, et toutes les 3 h quand rien ne tourne, le QG essaie leur dernière version : il l'installe, vérifie sans tokens qu'elle démarre et donne ses modèles, puis surveille ses premières sessions. Si elle casse quelque chose, il revient à la version d'avant et ne la retente plus. Un nouveau modèle (un nouveau Fable, par exemple) apparaît donc sans nouvelle version du QG. Tout se règle dans Réglages › À propos › Moteurs d'IA.
 - **Désinstaller** : supprime le dossier du QG. Les connexions des comptes sont dans `%USERPROFILE%\.claude-qg` (supprime-le aussi si tu veux).
 
 ## Dépannage

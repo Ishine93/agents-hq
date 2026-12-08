@@ -238,7 +238,7 @@ export class Parametres {
           ' ', t('Toujours autoriser la création et la modification de fichiers en dehors des dossiers des projets'))),
       h('h4', {}, t('Garde-fou Fable')),
       ligneI('gen-fable', t('Quota Fable'), [
-        t('Fable est le modèle le plus fort, mais pour le même travail il remplit ta fenêtre de 5 h environ 6 fois plus vite qu’Opus, et il a sa propre limite de la semaine. Ce réglage dit quand le QG te consulte avant de lancer les tâches que le DG met sur Fable. La carte te donne leur coût et celui sur Opus ; sans réponse en 10 min, elles passent sur Opus. Fable épuisé : Opus directement. Le reste du dossier continue pendant ce temps.'),
+        t('Fable est le modèle le plus fort, mais pour le même travail il remplit ta fenêtre de 5 h environ {n} fois plus vite qu’Opus, et il a sa propre limite de la semaine. Ce réglage dit quand le QG te consulte avant de lancer les tâches que le DG met sur Fable. La carte te donne leur coût et celui sur Opus ; sans réponse en 10 min, elles passent sur Opus. Fable épuisé : Opus directement. Le reste du dossier continue pendant ce temps.', { n: R.fableFoisOpus || 6 }),
         exempleAide(t('« Ne jamais utiliser Fable » : le DG ne se voit plus proposer Fable pour les tâches (lui-même garde son modèle). Une demande directe garde le modèle que tu choisis.')),
       ],
         h('label', { class: 'param-case' },
@@ -1659,6 +1659,16 @@ export class Parametres {
         h('input', { type: 'checkbox', checked: R.miseAJourAuto !== false, on: { change: (e) => this.reglage({ miseAJourAuto: e.target.checked }, t('Enregistré.')) } }),
         ' ', t('Mettre à jour automatiquement au lancement du QG (si une nouvelle version est publiée, elle s’installe avant que le QG démarre).')),
       this.blocMaj(),
+      ...titreI('moteurs', t('Moteurs d’IA'), [
+        t('Les moteurs sont les programmes qui font travailler tes agents : Claude Code, livré avec le QG, et Codex ou les autres agents quand c’est le QG qui les a installés. Leurs nouvelles versions apportent les nouveaux modèles.'),
+        t('Coché : à chaque lancement, et toutes les 3 h quand rien ne tourne, le QG essaie la dernière version publiée de chaque moteur. Il l’installe, vérifie sans tokens qu’elle démarre et donne ses modèles, puis surveille ses premières sessions. Si elle casse quelque chose, il revient tout seul à la version d’avant et ne la retente plus.'),
+        t('Une version refusée peut être signalée à l’auteur du QG : « Demander la correction » prépare la demande sur GitHub, tu la relis et tu la publies toi-même.'),
+        exempleAide(t('un nouveau Fable sort : au lancement suivant, il apparaît dans les modèles du DG et des Priorités, avec le même garde-fou Fable que d’habitude.')),
+      ]),
+      h('label', { class: 'param-case' },
+        h('input', { type: 'checkbox', checked: R.moteursAuto !== false, on: { change: (e) => this.reglage({ moteursAuto: e.target.checked }, t('Enregistré.')) } }),
+        ' ', t('Mettre les moteurs d’IA à jour tout seuls (essai, puis retour à la version d’avant si ça casse).')),
+      this.blocMoteurs(),
       ...titreI('rapport', t('Un problème ? Une idée ?'), [
         t('Décris ce qui ne marche pas, ou ce qui te manquerait. Le QG prépare un texte avec les informations utiles pour corriger (version, système, dernières lignes du serveur), après avoir retiré tout ce qui est personnel.'),
         t('Tu relis le texte complet avant tout envoi. Ensuite, deux choix : l’ouvrir sur GitHub (page déjà remplie, compte GitHub gratuit), ou le copier pour l’envoyer à la personne qui t’a donné le QG.'),
@@ -1689,6 +1699,90 @@ export class Parametres {
     }
     document.body.replaceChildren(h('div', { class: 'demo-fin' }, h('p', {}, t('Démo fermée. Tu peux fermer cette fenêtre.'))));
     setTimeout(() => window.close(), 400);
+  }
+
+  // Moteurs d'IA (1.0.13) : version de chaque moteur, essai en cours, versions refusées ; chercher sur npm,
+  // appliquer maintenant (le QG se relance quand aucune tâche ne tourne), revenir à la version livrée, demander
+  // la correction d'une version refusée (lien GitHub prêt à publier, ouvert par un clic).
+  blocMoteurs() {
+    const boite = h('div', { class: 'param-maj param-moteurs' });
+    const charger = async (verifier = false) => {
+      boite.replaceChildren(h('div', { class: 'vide' }, verifier ? t('Recherche des nouvelles versions…') : t('Chargement…')));
+      try {
+        this.moteursInfo = verifier ? await api('/api/moteurs/verifier', {}) : await api('/api/moteurs');
+        afficher(this.moteursInfo);
+      } catch (e) {
+        boite.replaceChildren(h('div', { class: 'vide erreur' }, e.message), h('button', { class: 'petit', type: 'button', on: { click: () => charger(true) } }, t('Réessayer')));
+      }
+    };
+    const RAISONS = { installation: t('installation ratée'), essai: t('essai sans tokens raté'), sessions: t('ses premières sessions ne démarraient pas'), utilisateur: t('retirée par toi') };
+    const appliquer = async (bouton, chemin, corps, question) => {
+      if (!window.confirm(question)) return;
+      bouton.disabled = true;
+      try {
+        const r = await api(chemin, corps);
+        this.ui.toast('info', r.attente
+          ? t('C’est noté : le QG se relance dès que les tâches en cours ont fini (20 min au plus), puis reprend tes dossiers.')
+          : t('Le QG se relance pour changer de moteur, puis reprend tes dossiers. Cette page se rechargera toute seule.'));
+      } catch (e) {
+        this.ui.toast('erreur', e.message);
+        bouton.disabled = false;
+      }
+    };
+    const signaler = async (bouton, m, version) => {
+      bouton.disabled = true;
+      try {
+        const r = await api('/api/moteurs/signaler', { moteur: m.id, version });
+        bouton.replaceWith(h('a', { class: 'petit bouton-lien ok', href: r.url, target: '_blank', rel: 'noopener noreferrer' },
+          r.existante ? t('Voir la demande déjà ouverte sur GitHub') : t('Ouvrir sur GitHub pour l’envoyer')));
+      } catch (e) {
+        this.ui.toast('erreur', e.message);
+        bouton.disabled = false;
+      }
+    };
+    const fiche = (m, dev) => {
+      const nom = m.detail ? `${m.nom} ${m.detail}` : `${m.nom} ${m.version}`;
+      const etat = m.retour
+        ? t('retour à la version {version} à la prochaine relance', { version: m.retour.version })
+        : m.essai
+          ? t('à l’essai : {n} démarrage(s) réussi(s) sur {total}', { n: m.essai.succes, total: m.essai.objectif })
+          : m.disponible
+            ? t('version {version} disponible : elle sera essayée au prochain lancement', { version: m.derniere })
+            : t('à jour');
+      const refus = m.refusees[0];
+      const boutonsFiche = [];
+      if (refus) {
+        const b = h('button', { class: 'petit', type: 'button' }, t('Demander la correction'));
+        b.addEventListener('click', () => signaler(b, m, refus.version));
+        boutonsFiche.push(b);
+      }
+      if (!dev && m.livree && m.version !== m.livree && !m.retour) {
+        const b = h('button', { class: 'petit', type: 'button' }, t('Revenir à la version livrée ({version})', { version: m.livree }));
+        b.addEventListener('click', () => appliquer(b, '/api/moteurs/revenir', { moteur: m.id },
+          t('Revenir à {nom} {version}, la version livrée avec le QG ? La version actuelle ne sera plus essayée. Le QG se relance dès qu’aucune tâche ne tourne.', { nom: m.nom, version: m.livree })));
+        boutonsFiche.push(b);
+      }
+      return h('div', { class: 'moteur' },
+        h('p', {}, h('b', {}, nom), m.detail ? h('span', { class: 'meta' }, ' · SDK ' + m.version) : null, h('span', { class: m.essai || m.retour ? 'meta attention' : 'meta' }, ' · ' + etat)),
+        refus ? h('p', { class: 'meta' }, t('Version {version} refusée : {raison}.', { version: refus.version, raison: RAISONS[refus.raison] || refus.raison }), refus.erreur ? h('code', { class: 'moteur-erreur' }, ' ' + refus.erreur.slice(0, 160)) : null) : null,
+        boutonsFiche.length ? h('div', { class: 'boutons' }, ...boutonsFiche) : null);
+    };
+    const afficher = (M) => {
+      const enAttente = (M.moteurs || []).some((m) => m.disponible || m.retour);
+      const chercher = h('button', { class: 'petit', type: 'button', on: { click: () => charger(true) } }, t('Chercher maintenant'));
+      const maintenant = h('button', { class: 'petit ok', type: 'button' }, t('Appliquer maintenant'));
+      maintenant.addEventListener('click', () => appliquer(maintenant, '/api/moteurs/appliquer', {},
+        t('Changer de moteur maintenant ? Le QG se relance dès qu’aucune tâche ne tourne, essaie la nouvelle version (ou revient à celle d’avant), puis reprend tes dossiers.')));
+      boite.replaceChildren(...[
+        ...(M.moteurs || []).map((m) => fiche(m, M.dev)),
+        (M.moteurs || []).length ? null : h('p', { class: 'meta' }, t('Aucun moteur installé par le QG.')),
+        h('div', { class: 'boutons' }, chercher, enAttente && !M.dev ? maintenant : null),
+        M.dev ? h('p', { class: 'meta' }, t('Installation de développement (dossiers tests ou SPEC.md présents) : les moteurs ne changent pas tout seuls ici, ils suivent package.json.')) : null,
+      ].filter(Boolean));
+    };
+    if (this.moteursInfo) afficher(this.moteursInfo);
+    charger(false);
+    return boite;
   }
 
   // Vérifier la dernière version publiée et, s'il y en a une plus récente, la lancer : le QG se ferme

@@ -57,7 +57,7 @@ const attendre = (ms, signal) =>
     }, { once: true });
   });
 
-const MODELES_REELS = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5', fable: 'claude-fable-5-1' };
+const MODELES_REELS = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5', fable: 'claude-fable-5-2' };
 const OUTILS = [
   ['Read', 'src/Server/Shop.luau'], ['Grep', 'PathFinder'], ['Glob', 'src/**/*.luau'], ['Edit', 'src/Shared/Config.luau'],
   ['Bash', 'rojo build -o build/verif.rbxl'], ['Read', 'DECISIONS.md'], ['Write', 'bench/resultats.json'], ['Bash', 'selene src'],
